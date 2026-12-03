@@ -9,6 +9,8 @@
 * **Developer Age:** 13
 * **Target Hardware:** Raspberry Pi 5 (Broadcom BCM2712, ARM64 Architecture)
 * **Language Stack:** Bare-metal Rust (`#![no_std]`), ARM64 Assembly
+* ~200 hour spent on this project in total to this day
+  
 
 I am a 13-year-old software engineer writing a custom, bare-metal operating system from scratch for the Raspberry Pi 5. I am currently attending a private Christian school and developing this independently in my time outside of classes.
 

@@ -440,7 +440,22 @@ Some((read_volatile((RP1_UART0_BASE + UART_DR) as *const u32) & 0xFF) as u8)
 #[no_mangle]
 pub extern "C" fn kernel_main(device_tree: u64) -> ! {
     uart_init();
+let dtb = device_tree as *const u32;
 
+uart_write_str("\r\n[DTB] Structure offset: ");
+uart_write_hex32(unsafe { read_volatile(dtb.add(2)).swap_bytes() });
+
+uart_write_str("\r\n[DTB] Strings offset: ");
+uart_write_hex32(unsafe { read_volatile(dtb.add(3)).swap_bytes() });
+
+uart_write_str("\r\n[DTB] Structure size: ");
+uart_write_hex32(unsafe { read_volatile(dtb.add(9)).swap_bytes() });
+
+uart_write_str("\r\n[DTB] Strings size: ");
+uart_write_hex32(unsafe { read_volatile(dtb.add(8)).swap_bytes() });
+
+uart_write_str("\r\n");
+    
 uart_write_str("\r\n[DTB] Address: ");
 uart_write_hex32((device_tree >> 32) as u32);
 uart_write_hex32(device_tree as u32);

@@ -439,9 +439,26 @@ Some((read_volatile((RP1_UART0_BASE + UART_DR) as *const u32) & 0xFF) as u8)
 }
 #[no_mangle]
 pub extern "C" fn kernel_main(device_tree: u64) -> ! {
-    let _dtb = device_tree;
-
     uart_init();
+
+uart_write_str("\r\n[DTB] Address: ");
+uart_write_hex32((device_tree >> 32) as u32);
+uart_write_hex32(device_tree as u32);
+
+if device_tree != 0 {
+    let magic = read_volatile(device_tree as *const u32).swap_bytes();
+    let size = read_volatile((device_tree + 4) as *const u32).swap_bytes();
+
+    uart_write_str("\r\n[DTB] Magic: ");
+    uart_write_hex32(magic);
+
+    uart_write_str("\r\n[DTB] Size: ");
+    uart_write_hex32(size);
+} else {
+    uart_write_str("\r\n[DTB] NULL POINTER");
+}
+
+uart_write_str("\r\n");
 uart_write_str("\r\n[BOOT] RP1 UART0 Online at 0x1C_0003_0000!\r\n");
 hdmi_init();
 uart_write_str("--- RPi5 Pixel Editor + Mouse Ready ---\r\n");

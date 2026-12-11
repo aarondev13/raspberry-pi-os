@@ -438,7 +438,7 @@ Some((read_volatile((RP1_UART0_BASE + UART_DR) as *const u32) & 0xFF) as u8)
 }
 }
 #[no_mangle]
-pub extern "C" fn kernel_main(_device_tree: u64) -> ! {
+pub extern "C" fn kernel_main(device_tree: u64) -> ! {
 uart_init();
 uart_write_str("\r\n[BOOT] RP1 UART0 Online at 0x1C_0003_0000!\r\n");
 hdmi_init();

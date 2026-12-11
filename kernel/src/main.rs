@@ -446,8 +446,12 @@ uart_write_hex32((device_tree >> 32) as u32);
 uart_write_hex32(device_tree as u32);
 
 if device_tree != 0 {
-    let magic = read_volatile(device_tree as *const u32).swap_bytes();
-    let size = read_volatile((device_tree + 4) as *const u32).swap_bytes();
+    let (magic, size) = unsafe {
+    (
+        read_volatile(device_tree as *const u32).swap_bytes(),
+        read_volatile((device_tree + 4) as *const u32).swap_bytes(),
+    )
+};
 
     uart_write_str("\r\n[DTB] Magic: ");
     uart_write_hex32(magic);

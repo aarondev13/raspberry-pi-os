@@ -1,4 +1,3 @@
-
 #![no_std]
 #![no_main]
 
@@ -547,6 +546,231 @@ fn uart_try_read_byte() -> ByteOpt {
     }
 }
 
+unsafe fn dtb_read_be32(ptr: *const u8, offset: usize) -> u32 {
+    let a = read_volatile(ptr.add(offset)) as u32;
+    let b = read_volatile(ptr.add(offset + 1)) as u32;
+    let c = read_volatile(ptr.add(offset + 2)) as u32;
+    let d = read_volatile(ptr.add(offset + 3)) as u32;
+
+    (a << 24) | (b << 16) | (c << 8) | d
+}
+
+unsafe fn dtb_string_eq(
+    base: *const u8,
+    offset: usize,
+    max: usize,
+    expected: &str,
+) -> bool {
+    let mut len = 0;
+
+    while len < max && read_volatile(base.add(offset + len)) != 0 {
+        len += 1;
+    }
+
+    let bytes = core::slice::from_raw_parts(base.add(offset), len);
+
+    core::str::from_utf8(bytes)
+        .map(|s| s == expected)
+        .unwrap_or(false)
+}
+
+unsafe fn dtb_print_string(
+    base: *const u8,
+    offset: usize,
+    max: usize,
+) -> usize {
+    let mut len = 0;
+
+    while len < max && read_volatile(base.add(offset + len)) != 0 {
+        len += 1;
+    }
+
+    let bytes = core::slice::from_raw_parts(base.add(offset), len);
+
+    if let Ok(value) = core::str::from_utf8(bytes) {
+        uart_write_uart_only(value);
+    }
+
+    len + 1
+}
+
+unsafe fn dtb_scan(device_tree: u64) {
+    let dtb = device_tree as *const u8;
+
+    let total_size = dtb_read_be32(dtb, 4) as usize;
+    let structure_offset = dtb_read_be32(dtb, 8) as usize;
+    let strings_offset = dtb_read_be32(dtb, 12) as usize;
+    let strings_size = dtb_read_be32(dtb, 32) as usize;
+    let structure_size = dtb_read_be32(dtb, 36) as usize;
+
+    if dtb_read_be32(dtb, 0) != 0xD00DFEED
+        || total_size < 40
+        || structure_offset > total_size
+        || strings_offset > total_size
+        || structure_size > total_size - structure_offset
+        || strings_size > total_size - strings_offset
+    {
+        uart_write_uart_only("\r\n[DTB SCAN ERROR] Invalid DTB bounds\r\n");
+        return;
+    }
+
+    let structure = dtb.add(structure_offset);
+    let strings = dtb.add(strings_offset);
+
+    let mut cursor = 0usize;
+    let mut depth = 0usize;
+
+    uart_write_uart_only("\r\n[DTB SCAN START]\r\n");
+
+    while cursor + 4 <= structure_size {
+        let token = dtb_read_be32(structure, cursor);
+        cursor += 4;
+
+        match token {
+            1 => {
+                let start = cursor;
+                let mut len = 0usize;
+
+                while cursor + len < structure_size
+                    && read_volatile(structure.add(cursor + len)) != 0
+                {
+                    len += 1;
+                }
+
+                if cursor + len >= structure_size {
+                    break;
+                }
+
+                uart_write_uart_only("\r\n[NODE ");
+                uart_write_hex32(depth as u32);
+                uart_write_uart_only("] ");
+
+                dtb_print_string(structure, start, len);
+
+                cursor = (cursor + len + 1 + 3) & !3;
+                depth += 1;
+            }
+
+            2 => {
+                if depth > 0 {
+                    depth -= 1;
+                }
+            }
+
+            3 => {
+                if cursor + 8 > structure_size {
+                    break;
+                }
+
+                let length = dtb_read_be32(structure, cursor) as usize;
+                let name_offset = dtb_read_be32(structure, cursor + 4) as usize;
+                cursor += 8;
+
+                if length > structure_size.saturating_sub(cursor)
+                    || name_offset >= strings_size
+                {
+                    break;
+                }
+
+                let property_names = [
+                    "compatible",
+                    "reg",
+                    "status",
+                    "model",
+                    "device_type",
+                ];
+
+                let mut property_name = "";
+
+                for candidate in property_names {
+                    if dtb_string_eq(
+                        strings,
+                        name_offset,
+                        strings_size - name_offset,
+                        candidate,
+                    ) {
+                        property_name = candidate;
+                        break;
+                    }
+                }
+
+                if !property_name.is_empty() {
+                    uart_write_uart_only("  ");
+                    uart_write_uart_only(property_name);
+                    uart_write_uart_only(": ");
+
+                    if property_name == "compatible" {
+                        let mut pos = 0usize;
+
+                        while pos < length {
+                            let used = dtb_print_string(
+                                structure,
+                                cursor + pos,
+                                length - pos,
+                            );
+
+                            if used == 0 || used > length - pos {
+                                break;
+                            }
+
+                            pos += used;
+
+                            if pos < length {
+                                uart_write_uart_only(", ");
+                            }
+                        }
+                    } else if property_name == "status"
+                        || property_name == "model"
+                        || property_name == "device_type"
+                    {
+                        dtb_print_string(structure, cursor, length);
+                    } else {
+                        let mut pos = 0usize;
+
+                        while pos + 4 <= length {
+                            uart_write_uart_only("0x");
+                            uart_write_hex32(
+                                dtb_read_be32(structure, cursor + pos),
+                            );
+                            uart_write_uart_only(" ");
+                            pos += 4;
+                        }
+
+                        while pos < length {
+                            uart_write_uart_only("0x");
+                            uart_write_hex32(
+                                read_volatile(structure.add(cursor + pos)) as u32,
+                            );
+                            uart_write_uart_only(" ");
+                            pos += 1;
+                        }
+                    }
+
+                    uart_write_uart_only("\r\n");
+                }
+
+                cursor = (cursor + length + 3) & !3;
+            }
+
+            4 => {}
+
+            9 => {
+                uart_write_uart_only("\r\n[DTB SCAN COMPLETE]\r\n");
+                return;
+            }
+
+            _ => {
+                uart_write_uart_only("\r\n[DTB SCAN ERROR] ");
+                uart_write_hex32(token);
+                uart_write_uart_only("\r\n");
+                return;
+            }
+        }
+    }
+
+    uart_write_uart_only("\r\n[DTB SCAN STOPPED]\r\n");
+}
+
 #[no_mangle]
 pub extern "C" fn kernel_main(device_tree: u64) -> ! {
     uart_init();
@@ -597,7 +821,11 @@ pub extern "C" fn kernel_main(device_tree: u64) -> ! {
 
     uart_write_str("\r\n");
 
-    uart_write_str("\r\n[BOOT] RP1 UART0 Online at 0x1C_0003_0000!\r\n");
+    uart_write_uart_only("\r\n[BOOT] RP1 UART0 Online at 0x1C_0003_0000!\r\n");
+
+    unsafe {
+        dtb_scan(device_tree);
+    }
 
     hdmi_init();
 
